@@ -3,7 +3,7 @@
   "upstream": {
     "repository": "nanohype/nanohype",
     "path": "standards",
-    "ref": "ba8fc1ada0957b56b6bb0cd306742f4df62f5c56"
+    "ref": "c616e72b0ae1bbc4416a2be76325ec714140e45b"
   },
   "files": [
     {
@@ -12,7 +12,7 @@
     },
     {
       "file": "llm-policy.json",
-      "sha256": "b91a76230072f5d2a82f2bbcf76546258b3b2cdd73659ac87d10c714e57ae060"
+      "sha256": "60483102796f99a5df10539acf78d5a4ed315155e9dbaf98308f2f6dd2b94d1e"
     },
     {
       "file": "testing-rubric.json",
