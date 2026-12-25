@@ -35,6 +35,8 @@ Kubernetes Secret (consumed by workloads)
 | **Tenant isolation** | Strong — each tenant has their own           | Requires `namespaceSelector` to scope       |
 | **When to use**      | Multi-tenant, per-tenant secret store config | Shared infra secrets across many namespaces |
 
+A **Platform tenant** uses neither. Its pods read their own secrets through the AWS SDK, each named in `spec.identity.directSecretReads`, and its AppProject and the cluster's admission rules refuse every External Secrets kind: each would read with the controller's identity, which reaches every tenant's secrets. The rest of this section is for platform addons and clusters without the `eks-agent-platform` operator.
+
 Default to **SecretStore** for application workloads (one per tenant namespace). Use ClusterSecretStore only for cluster-wide infrastructure secrets (e.g., Helm repo credentials for ArgoCD).
 
 ## AWS example
