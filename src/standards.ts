@@ -405,17 +405,17 @@ Every k8s-native factory deliverable lands as a Platform tenant — a self-conta
   chart/
     Chart.yaml
     values.yaml                    # base values (all environments)
-    values-dev.yaml                # dev delta only
+    values-development.yaml        # development delta only; the three names are the cluster's environment label
     values-staging.yaml            # staging delta only
-    values-production.yaml         # prod delta only
+    values-production.yaml         # production delta only
     templates/
       deployment.yaml              # or statefulset.yaml for stateful workloads
       service.yaml
       serviceaccount.yaml          # references the operator's tenant-runtime SA (serviceAccount.create: false); no role-arn annotation
-      networkpolicy.yaml           # default-deny + explicit egress allow-list
+      networkpolicy.yaml           # ingress alone: who may call the app; the operator writes every outgoing rule
       <other resources>            # cronjob, ingress, hpa, etc. as needed
   gitops/
-    applicationset-entry.yaml      # entry for nanohype/eks-gitops
+    applicationset-entry.yaml      # ApplicationSet for nanohype/eks-gitops; syncs the chart from the app's own repository
   platform.yaml                    # Platform CR (platform.nanohype.dev/v1alpha1)
 \`\`\`
 
@@ -427,14 +427,14 @@ Optional, AI workloads only:
 
 ### Platform CR shape (minimum)
 
-The Platform CR declares the tenant boundary AND its stateful substrate. The operator reconciles Namespace (with Pod Security Standards label), ResourceQuota, LimitRange, default-deny NetworkPolicy, ArgoCD AppProject, the operator-owned tenant-runtime ServiceAccount, and the per-Platform IAM role — with a datastore-access policy generated from spec.datastores and a capability-access policy generated from spec.identity.capabilities — plus the Pod Identity association binding tenant-runtime to it. The declared datastores themselves are provisioned by the generic tenant-substrate landing-zone module from that same declaration, in each environment whose tenants.selection.yaml names the tenant (see Datastore vocabulary).
+The Platform CR declares the tenant boundary AND its stateful substrate. The operator reconciles Namespace (with Pod Security Standards label), ResourceQuota, LimitRange, default-deny network policies with every outgoing rule, ArgoCD AppProject, the operator-owned tenant-runtime ServiceAccount, and the per-Platform IAM role — with a datastore-access policy generated from spec.datastores and a capability-access policy generated from spec.identity.capabilities — plus the Pod Identity association binding tenant-runtime to it. The declared datastores themselves are provisioned by the generic tenant-substrate landing-zone module from that same declaration, in each environment whose tenants.selection.yaml names the tenant (see Datastore vocabulary).
 
 \`\`\`yaml
 apiVersion: platform.nanohype.dev/v1alpha1
 kind: Platform
 metadata:
   name: <app-name>
-  namespace: tenants-<team>
+  namespace: eks-agent-platform               # the operator's own; it creates tenants-<app-name> for the chart
 spec:
   displayName: <human-readable>
   persona: <sales-ops|support|finance|ops|founder|eng|marketing|legal|generic>
@@ -468,7 +468,7 @@ Managed AWS capabilities the datastore vocabulary does not cover — SES send, E
 
 ### Secret access
 
-Most secret material reaches a tenant through the chart's ExternalSecret, projected into the pod by the cluster's External Secrets controller under its own identity — the tenant role needs no Secrets Manager grant for those. Only the secrets a pod resolves itself through the pod role via the AWS SDK are declared in spec.identity.directSecretReads (names under the tenant's own <platform>/<env>/ prefix), and the operator grants secretsmanager:GetSecretValue / DescribeSecret on exactly those. Use it for rotation-sensitive values a handler re-fetches and caches by version, or config bulk-loaded at startup; leaving it empty means the tenant role holds no Secrets Manager grant.
+A pod reads its own secrets, through the pod role via the AWS SDK. Each is declared in spec.identity.directSecretReads (names under the tenant's own <platform>/<env>/ prefix), and the operator grants secretsmanager:GetSecretValue / DescribeSecret on exactly those. The read also needs the operator's egress policy for the namespace to open Secrets Manager; without that rule the call times out. A handler re-fetches a rotation-sensitive secret and caches it by version; startup config is loaded once. Leaving the list empty means the tenant role holds no Secrets Manager grant. A tenant ships no ExternalSecret, SecretStore or PushSecret: each acts with the External Secrets controller's own identity, which reaches every tenant's secrets, so the AppProject and the cluster's admission rules refuse them.
 
 ### OTel resource attributes (required)
 
@@ -488,9 +488,11 @@ Each item names the rule in nanohype's \`standards/platform-tenant-contract.json
 - Do NOT scaffold IAM roles inside the chart, do NOT create a chart-owned ServiceAccount, and do NOT annotate any SA with a role ARN — the operator provisions the per-Platform IAM role (with a datastore-access policy from spec.datastores + a capability-access policy from spec.identity.capabilities), creates the tenant-runtime ServiceAccount, and binds it via a Pod Identity association. The chart references tenant-runtime (serviceAccount.create: false) and carries no role ARN (rules no-chart-iam-role, no-chart-serviceaccount, no-role-arn-annotation).
 - Do NOT hand-write a per-app landing-zone component for the tenant's databases, buckets, queues, caches, or streams — declare them in spec.datastores (rule declare-datastores). Cloud-substrate gaps the vocabulary does not cover live in \`nanohype/landing-zone\`; app-level tofu is a hard REJECT.
 - Do NOT reference a hand-written managed policy through extraPolicyArns for SES or EventBridge Scheduler — declare them in spec.identity.capabilities and let the operator generate the grants. extraPolicyArns is the escape hatch only for grants outside both vocabularies (rule declare-capabilities).
-- Do NOT rely on a broad Secrets Manager grant for the tenant role. Secrets projected into the pod by the chart's ExternalSecret need no grant (the External Secrets controller reads them under its own identity); for the few a pod reads itself via the SDK, list them in spec.identity.directSecretReads so the operator grants read on exactly those (rule scoped-secret-reads).
+- Do NOT declare egress in the chart's NetworkPolicy, and do NOT ship a cilium.io kind. The operator writes every outgoing rule from the Platform CR, and the cluster refuses both from a tenant (rule no-chart-egress).
+- Do NOT ship an External Secrets kind (ExternalSecret, SecretStore, PushSecret or a generator); the pod reads its own secrets (rule no-chart-external-secret).
+- Do NOT rely on a broad Secrets Manager grant for the tenant role. List the secrets a pod reads in spec.identity.directSecretReads so the operator grants read on exactly those (rule scoped-secret-reads).
 - Do NOT add cluster-level addons in the chart (ingress controller, cert-manager, External Secrets, observability). Those are gitops-repo concerns (rule no-cluster-addons).
-- Do NOT skip a per-env delta: every chart carries all three, \`values-{dev,staging,production}.yaml\`, even when some are empty (rule per-env-values).
+- Do NOT skip a per-env delta: every chart carries all three, \`values-{development,staging,production}.yaml\`, even when some are empty (rule per-env-values).
 - Do NOT hardcode an AWS account ID, region name or KMS key ARN in chart values; per-env values plumb them in from landing-zone outputs at deploy time (rule no-hardcoded-account-values).
 
 See IAC_BY_TARGET for the escape-hatch policy (when k8s is the wrong shape and another deploy_target is justified).`;
